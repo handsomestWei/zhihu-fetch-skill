@@ -34,6 +34,9 @@ def test_live_question_answers_sample():
     )
     assert items, "问题页回答列表为空"
     assert all("/answer/" in (item.get("url") or "") for item in items)
+    votes = [int(item.get("voteup") or 0) for item in items]
+    print(f"voteups={votes}")
+    assert votes == sorted(votes, reverse=True), "默认应为赞数从高到低"
     save_json(
         str(workspace / f"zhihu_question_{qid}.json"),
         {

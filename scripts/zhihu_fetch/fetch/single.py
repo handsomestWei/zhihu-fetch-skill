@@ -26,9 +26,9 @@ def _save(output, filename):
 
 
 def _is_single_item(kind, raw, url):
-    if kind in {"article", "answer"}:
+    if kind in {"article", "answer", "pin"}:
         return True
-    if raw.isdigit() or re.search(r"/p/\d+", url):
+    if raw.isdigit() or re.search(r"/p/\d+", url) or re.search(r"/pins?/\d+", url):
         return True
     return False
 
@@ -36,7 +36,7 @@ def _is_single_item(kind, raw, url):
 def main():
     if len(sys.argv) < 2:
         print("用法: python scripts/zhihu.py fetch <知乎URL或文章ID>")
-        print("单篇: 专栏文章 /p/ 或回答链接；其它链接会转到 route")
+        print("单篇: 专栏文章 /p/、回答、想法 /pin/；其它链接会转到 route")
         print("示例: python scripts/zhihu.py fetch https://zhuanlan.zhihu.com/p/2015027745743189513")
         sys.exit(1)
 
@@ -52,14 +52,46 @@ def main():
         return
 
     is_answer = target.kind == "answer" or bool(re.search(r"/answer/(\d+)", url))
+    is_pin = target.kind == "pin" or bool(re.search(r"/pins?/(\d+)", url))
     article_match = re.search(r"/p/(\d+)", url)
+    pin_match = re.search(r"/pins?/(\d+)", url)
     item_id = (
-        target.answer_id
+        target.pin_id
+        or target.answer_id
+        or (pin_match.group(1) if pin_match else None)
         or (re.search(r"/answer/(\d+)", url).group(1) if is_answer else None)
         or (article_match.group(1) if article_match else raw)
     )
 
-    if is_answer:
+    if is_pin:
+        print("=" * 50)
+        print("[1/3] 尝试想法 API（带 Cookie）...")
+        print("=" * 50)
+        try:
+            from zhihu_fetch.body.api import (
+                fetch_pin_via_api,
+                format_output,
+                html_to_text,
+                pin_content_to_html,
+                pin_title_from,
+            )
+
+            data = fetch_pin_via_api(item_id, referer=url)
+            title = pin_title_from(data)
+            author = ((data.get("author") or {}).get("name")) or "未知作者"
+            content_html = pin_content_to_html(data.get("content"))
+            content = html_to_text(content_html) if content_html else ""
+            if content or content_html:
+                output = format_output(
+                    title, author, str(data.get("created", "")), url, content or "(图片想法)"
+                )
+                print(output)
+                _save(output, f"zhihu_pin_{item_id}.txt")
+                print("\n✅ 想法 API 成功")
+                return
+        except Exception as e:
+            print(f"❌ 想法 API 失败: {e}")
+    elif is_answer:
         print("=" * 50)
         print("[1/3] 尝试回答 API（带 Cookie）...")
         print("=" * 50)

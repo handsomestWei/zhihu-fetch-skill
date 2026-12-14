@@ -26,6 +26,9 @@ def canonical_url(url):
     match = re.search(r"/p/(\d+)", text)
     if match:
         return f"https://zhuanlan.zhihu.com/p/{match.group(1)}"
+    match = re.search(r"/pins?/(\d+)", text)
+    if match:
+        return f"https://www.zhihu.com/pin/{match.group(1)}"
     return text
 
 

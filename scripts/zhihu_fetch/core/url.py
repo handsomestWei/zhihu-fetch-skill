@@ -16,6 +16,7 @@ class ZhihuTarget:
     article_id: str = ""
     answer_id: str = ""
     question_id: str = ""
+    pin_id: str = ""
 
     def people_url(self):
         return f"https://www.zhihu.com/people/{self.slug}" if self.slug else ""
@@ -96,9 +97,19 @@ def classify_zhihu_url(raw):
                 "collections": "collections",
                 "posts": "posts",
                 "answers": "answers",
+                "pins": "pins",
                 "activities": "history",
             }.get(tab, "people")
             return ZhihuTarget(kind=kind, url=url, slug=slug)
+
+        if parts and parts[0] in {"pin", "pins"}:
+            pid = _digits(parts[1]) if len(parts) >= 2 else ""
+            if pid:
+                return ZhihuTarget(
+                    kind="pin",
+                    url=f"https://www.zhihu.com/pin/{pid}",
+                    pin_id=pid,
+                )
 
         return ZhihuTarget(kind="unknown", url=url)
 

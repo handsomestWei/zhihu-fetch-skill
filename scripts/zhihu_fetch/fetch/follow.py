@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""裸个人页默认「跟读包」：专栏 → 文章 → 回答（增量、去重、受上限）。
+"""裸个人页默认「跟读包」：专栏 → 文章 → 回答 → 想法（增量、去重、受上限）。
 
 用法:
   python scripts/zhihu.py follow <个人主页>
   python scripts/zhihu.py route https://www.zhihu.com/people/<slug>
   --no-since-last  关闭默认增量
-  单栏目仍用 --columns / --posts / --answers / --collections / --history
+  单栏目仍用 --columns / --posts / --answers / --pins / --collections / --history
 """
 from __future__ import annotations
 
@@ -22,6 +22,7 @@ _VALUE_FLAGS = {
     "--collection",
     "--max-items",
     "--max-answers",
+    "--max-pins",
     "--per-column",
     "--per-collection",
     "--max-collections",
@@ -50,7 +51,7 @@ def _drop_flags(argv, flags):
 def main():
     if len(sys.argv) < 2:
         print("用法: python scripts/zhihu.py follow <个人主页> [--no-since-last] [过滤参数...]")
-        print("默认抓专栏 + 文章 + 回答；默认带 --since-last")
+        print("默认抓专栏 + 文章 + 回答 + 想法；默认带 --since-last")
         sys.exit(1)
 
     raw = sys.argv[1]
@@ -67,14 +68,16 @@ def main():
         sys.exit(1)
     people = f"https://www.zhihu.com/people/{slug}"
     print(f"[跟读] {people}")
-    print("[跟读] 专栏 → 文章 → 回答（默认增量；--no-since-last 关闭）")
+    print("[跟读] 专栏 → 文章 → 回答 → 想法（默认增量；--no-since-last 关闭）")
 
     from zhihu import run_module
 
-    col_args = _drop_flags(rest, {"--kind", "--max-answers"})
+    col_args = _drop_flags(rest, {"--kind", "--max-answers", "--max-pins"})
     run_module("zhihu_fetch.fetch.columns", [people, *col_args])
-    post_args = _drop_flags(rest, {"--kind", "--column", "--max-columns", "--per-column"})
+    post_args = _drop_flags(rest, {"--kind", "--column", "--max-columns", "--per-column", "--max-pins"})
     run_module("zhihu_fetch.fetch.posts", [people, "--kind", "both", *post_args])
+    pin_args = _drop_flags(rest, {"--kind", "--column", "--max-columns", "--per-column", "--max-answers"})
+    run_module("zhihu_fetch.fetch.posts", [people, "--kind", "pins", *pin_args])
 
 
 if __name__ == "__main__":

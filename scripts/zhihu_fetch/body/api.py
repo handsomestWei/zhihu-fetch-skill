@@ -66,6 +66,87 @@ def fetch_answer_via_api(answer_id, timeout=10, referer="https://www.zhihu.com/"
     return response.json()
 
 
+def extract_pin_id(url_or_id):
+    match = re.search(r"/pins?/(\d+)", str(url_or_id or ""))
+    if match:
+        return match.group(1)
+    text = str(url_or_id or "").strip()
+    if text.isdigit():
+        return text
+    return ""
+
+
+def pin_content_to_html(content):
+    """Turn pin content blocks (text/image/link) into HTML for html_to_markdown."""
+    if isinstance(content, str):
+        return content
+    if not isinstance(content, list):
+        return ""
+    parts = []
+    for block in content:
+        if not isinstance(block, dict):
+            continue
+        btype = block.get("type") or ""
+        if btype == "text":
+            html = block.get("content") or block.get("own_text") or ""
+            if html:
+                parts.append(html if "<" in html else f"<p>{html}</p>")
+        elif btype == "image":
+            src = block.get("original_url") or block.get("url") or ""
+            if src:
+                parts.append(f'<img src="{src}" />')
+        elif btype in {"link", "link_card"}:
+            href = block.get("url") or ""
+            title = block.get("title") or href
+            if href:
+                parts.append(f'<p><a href="{href}">{title}</a></p>')
+        elif btype == "video":
+            href = block.get("url") or block.get("video_id") or ""
+            if href:
+                parts.append(f"<p>[视频] {href}</p>")
+    return "\n".join(parts)
+
+
+def _plain_pin_text(raw):
+    import html as html_lib
+
+    text = html_lib.unescape(raw or "")
+    text = re.sub(r"<br\s*/?>", " ", text, flags=re.I)
+    text = re.sub(r"<[^>]+>", "", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    return text.rstrip(".… ")
+
+
+def pin_title_from(item):
+    candidates = [item.get("excerpt_title") or ""]
+    content = item.get("content")
+    if isinstance(content, list):
+        for block in content:
+            if not isinstance(block, dict) or block.get("type") != "text":
+                continue
+            candidates.append(block.get("own_text") or "")
+            candidates.append(block.get("content") or "")
+            break
+    for raw in candidates:
+        text = _plain_pin_text(raw)
+        if not text:
+            continue
+        if len(text) > 40:
+            text = text[:40].rstrip()
+        return text
+    pid = item.get("id")
+    return f"pin_{pid}" if pid else "pin"
+
+
+def fetch_pin_via_api(pin_id, timeout=10, referer=""):
+    pin_id = extract_pin_id(pin_id) or pin_id
+    api_url = f"https://www.zhihu.com/api/v4/pins/{pin_id}"
+    headers = _headers(referer or f"https://www.zhihu.com/pin/{pin_id}")
+    response = requests.get(api_url, headers=headers, timeout=timeout)
+    response.raise_for_status()
+    return response.json()
+
+
 def fetch_via_page(url, timeout=15):
     """通过页面 HTML 中的 initialData 获取文章内容"""
     headers = {

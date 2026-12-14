@@ -45,7 +45,7 @@ window.chrome = { runtime: {}, loadTimes: function() {}, csi: function() {}, app
 """
 
 LIKED_OR_COLLECTED_PREFIXES = ("赞同了", "喜欢了", "收藏了")
-TARGET_TYPES = {"answer", "article"}
+TARGET_TYPES = {"answer", "article", "pin"}
 
 
 def load_cookies():
@@ -151,6 +151,13 @@ def web_url(target):
         aid = target.get("id")
         if qid and aid:
             return f"https://www.zhihu.com/question/{qid}/answer/{aid}"
+    if target_type == "pin":
+        pid = target.get("id")
+        if pid:
+            return f"https://www.zhihu.com/pin/{pid}"
+        url = (target.get("url") or "").split("?")[0]
+        if "/pin" in url:
+            return url
     return None
 
 
@@ -169,6 +176,10 @@ def item_from_activity(activity):
 
     if target_type == "answer":
         title = (target.get("question") or {}).get("title") or f"answer_{target.get('id')}"
+    elif target_type == "pin":
+        from zhihu_fetch.body.api import pin_title_from
+
+        title = pin_title_from(target)
     else:
         title = target.get("title") or f"article_{target.get('id')}"
 

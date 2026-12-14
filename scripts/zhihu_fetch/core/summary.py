@@ -56,6 +56,8 @@ def print_summary(summary):
     print("=" * 60)
     if summary.get("job"):
         print(f"任务: {summary['job']}")
+    if summary.get("sort_label"):
+        print(f"排序: {summary['sort_label']}")
     print(f"成功: {summary.get('success', 0)}")
     print(f"跳过(空项): {summary.get('skipped_empty', 0)}")
     print(f"跳过(已抓/去重): {summary.get('skipped_seen', 0)}")

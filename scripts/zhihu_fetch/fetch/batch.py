@@ -151,7 +151,7 @@ def download_image(url, save_dir):
 def html_to_markdown(html_content, images_dir=None):
     """将知乎文章 HTML 转换为干净的 Markdown"""
     if not html_content:
-        return '', []
+        return '', [], {}
     
     import html as html_lib
     
@@ -314,6 +314,7 @@ def extra_frontmatter(item):
         'question_id',
         'content_updated',
         'refresh',
+        'type',
     ]
     lines = []
     for key in keys:
@@ -410,10 +411,24 @@ def positional_args():
         out.append(arg)
     return out
 
+def _is_pin_url(url):
+    return bool(re.search(r"/pins?/(\d+)", url or ""))
+
+
+def _body_enough(url, text, html=""):
+    """Pins are often short; articles/answers still need a real body."""
+    if _is_pin_url(url):
+        if (text or "").strip():
+            return True
+        return bool(html and ("<img" in html or "zhimg.com" in html))
+    return bool(text and len(text) > 100)
+
+
 async def fetch_via_page_api(page, url):
     """Fallback to Zhihu JSON APIs when DOM extraction returns too little text."""
     answer_match = re.search(r'/answer/(\d+)', url)
     article_match = re.search(r'zhuanlan\.zhihu\.com/p/(\d+)', url)
+    pin_match = re.search(r'/pins?/(\d+)', url)
     if answer_match:
         api_url = (
             f"https://www.zhihu.com/api/v4/answers/{answer_match.group(1)}"
@@ -423,6 +438,9 @@ async def fetch_via_page_api(page, url):
     elif article_match:
         api_url = f"https://zhuanlan.zhihu.com/api/articles/{article_match.group(1)}"
         kind = 'article'
+    elif pin_match:
+        api_url = f"https://www.zhihu.com/api/v4/pins/{pin_match.group(1)}"
+        kind = 'pin'
     else:
         return None
 
@@ -435,11 +453,26 @@ async def fetch_via_page_api(page, url):
                     return {ok: false, status: response.status, text: text.slice(0, 500)};
                 }
                 const data = JSON.parse(text);
-                let title = data.title || '';
+                let title = data.title || data.excerpt_title || '';
                 if (!title && data.question) title = data.question.title || '';
                 const author = data.author ? (data.author.name || '') : '';
-                const html = data.content || data.detail || '';
-                const plain = html.replace(/<[^>]+>/g, '').trim();
+                let html = data.content || data.detail || '';
+                if (kind === 'pin' && Array.isArray(data.content)) {
+                    html = data.content.map((block) => {
+                        if (!block || typeof block !== 'object') return '';
+                        if (block.type === 'text') return block.content || block.own_text || '';
+                        if (block.type === 'image') {
+                            const src = block.original_url || block.url || '';
+                            return src ? '<img src="' + src + '" />' : '';
+                        }
+                        if (block.type === 'link' || block.type === 'link_card') {
+                            const href = block.url || '';
+                            return href ? '<p><a href="' + href + '">' + (block.title || href) + '</a></p>' : '';
+                        }
+                        return '';
+                    }).join('\\n');
+                }
+                const plain = String(html).replace(/<[^>]+>/g, '').trim();
                 return {ok: true, kind, title, author, html, text: plain};
             } catch (error) {
                 return {ok: false, status: 0, text: String(error)};
@@ -447,7 +480,7 @@ async def fetch_via_page_api(page, url):
         }''',
         {'apiUrl': api_url, 'kind': kind},
     )
-    if result and result.get('ok') and len(result.get('text', '')) > 100:
+    if result and result.get('ok') and _body_enough(url, result.get('text', ''), result.get('html', '')):
         return {
             'title': result.get('title', ''),
             'author': result.get('author', ''),
@@ -842,6 +875,8 @@ async def main():
                     const selectors = [
                         '.Post-RichTextContainer',
                         '.RichText.ztext.Post-RichText',
+                        '.PinItem-content',
+                        '.RichContent-inner',
                         '.RichText',
                         'article',
                     ];
@@ -869,9 +904,9 @@ async def main():
                 html_content = article_data.get('html', '')
                 text_content = article_data.get('text', '')
                 fallback_error = ''
-                if not (text_content and len(text_content) > 100):
+                if not _body_enough(url, text_content, html_content):
                     fallback_data = await fetch_via_page_api(page, url)
-                    if fallback_data and fallback_data.get('text') and len(fallback_data.get('text', '')) > 100:
+                    if fallback_data and _body_enough(url, fallback_data.get('text', ''), fallback_data.get('html', '')):
                         article_data = fallback_data
                         html_content = article_data.get('html', '')
                         text_content = article_data.get('text', '')
@@ -893,11 +928,17 @@ async def main():
                     await asyncio.sleep(item_delay_seconds(delay_base, delay_jitter))
                     continue
                 
-                if text_content and len(text_content) > 100:
+                if _body_enough(url, text_content, html_content):
                     # 转换为 Markdown 并下载图片
                     markdown, images, image_sources = html_to_markdown(html_content, images_dir)
                     
-                    final_title = article_data.get('title', '') or title
+                    final_title = item.get('title') or article_data.get('title', '') or title
+                    if _is_pin_url(url):
+                        from zhihu_fetch.body.api import _plain_pin_text
+
+                        cleaned = _plain_pin_text(final_title)
+                        if cleaned:
+                            final_title = cleaned[:80]
                     if not final_title.strip():
                         final_title = f'文章{i+1}'
                     

@@ -28,7 +28,7 @@ def _rest():
 def main():
     if len(sys.argv) < 2:
         print("用法: python scripts/zhihu.py route <知乎URL> [参数]")
-        print("识别: /collection/ /columns /posts /answers /p/ 回答链接 /question/ 个人主页")
+        print("识别: /collection/ /columns /posts /answers /pins /pin/ /p/ 回答链接 /question/ 个人主页")
         sys.exit(1)
 
     raw = sys.argv[1]
@@ -41,6 +41,8 @@ def main():
         kind = "posts"
     elif "--answers" in flags:
         kind = "answers"
+    elif "--pins" in flags:
+        kind = "pins"
     elif "--columns" in flags or "--column" in rest:
         kind = "columns"
     elif "--collections" in flags or "--collection" in rest:
@@ -56,6 +58,8 @@ def main():
         _run("zhihu_fetch.fetch.single", [target.url or raw, *rest])
     if kind == "answer":
         _run("zhihu_fetch.fetch.single", [target.url or raw, *rest])
+    if kind == "pin":
+        _run("zhihu_fetch.fetch.single", [target.url or raw, *rest])
     if kind == "collection":
         _run("zhihu_fetch.fetch.collection", [target.url or raw, *rest])
     if kind == "collections":
@@ -69,6 +73,9 @@ def main():
         _run("zhihu_fetch.fetch.posts", [target.people_url() or raw, *extra, *rest])
     if kind == "answers":
         extra = [] if "--kind" in rest else ["--kind", "answers"]
+        _run("zhihu_fetch.fetch.posts", [target.people_url() or raw, *extra, *rest])
+    if kind == "pins":
+        extra = [] if "--kind" in rest else ["--kind", "pins"]
         _run("zhihu_fetch.fetch.posts", [target.people_url() or raw, *extra, *rest])
     if kind == "history":
         _run("zhihu_fetch.fetch.history", [target.people_url() or raw, *rest])

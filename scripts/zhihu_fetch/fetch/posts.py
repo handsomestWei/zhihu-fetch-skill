@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""抓取个人页「文章」与「回答」列表，输出 batch 可用 JSON。
+"""抓取个人页「文章」「回答」「想法」列表，输出 batch 可用 JSON。
 
 用法:
-  python fetch_zhihu_posts.py <个人主页|/posts|/answers>
+  python fetch_zhihu_posts.py <个人主页|/posts|/answers|/pins>
   python fetch_zhihu_posts.py <个人主页> --kind articles
   python fetch_zhihu_posts.py <个人主页> --kind answers
+  python fetch_zhihu_posts.py <个人主页> --kind pins
   python fetch_zhihu_posts.py <个人主页> --kind both --since-last
 """
 from __future__ import annotations
@@ -78,6 +79,27 @@ def normalize_answer(item):
         item,
     )
     return info
+
+
+def normalize_pin(item):
+    if not isinstance(item, dict):
+        return None
+    from zhihu_fetch.body.api import extract_pin_id, pin_title_from
+
+    pin_id = item.get("id") or extract_pin_id(item.get("url") or "")
+    if not pin_id:
+        return None
+    author = ((item.get("author") or {}).get("name")) or ""
+    return attach_times(
+        {
+            "url": f"https://www.zhihu.com/pin/{pin_id}",
+            "title": pin_title_from(item),
+            "author": author,
+            "voteup": item.get("like_count") or item.get("reaction_count") or item.get("voteup_count") or 0,
+            "type": "pin",
+        },
+        item,
+    )
 
 
 def _paged(url_builder, normalize, cookie_str, referer, max_items, ctx, label):
@@ -171,9 +193,31 @@ def fetch_member_answers(slug, max_items=0, cookie_str="", seen=None, since_last
     )
 
 
+def fetch_member_pins(slug, max_items=0, cookie_str="", seen=None, since_last=False, select_kwargs=None):
+    print(f"[API] 获取 {slug} 想法")
+    if select_kwargs is not None:
+        ctx = select_kwargs
+    else:
+        ctx = build_select_kwargs(since_last=since_last, overlap_skip=seen or set())
+
+    def builder(offset, limit):
+        params = urllib.parse.urlencode({"offset": offset, "limit": limit})
+        return f"https://www.zhihu.com/api/v4/members/{slug}/pins?{params}"
+
+    return _paged(
+        builder,
+        normalize_pin,
+        cookie_str,
+        f"https://www.zhihu.com/people/{slug}/pins",
+        max_items,
+        ctx,
+        "pins",
+    )
+
+
 def main():
     if len(sys.argv) < 2:
-        print("用法: python fetch_zhihu_posts.py <个人主页|/posts|/answers> [--kind articles|answers|both]")
+        print("用法: python fetch_zhihu_posts.py <个人主页|/posts|/answers|/pins> [--kind articles|answers|pins|both|all]")
         print("      --since-last 只补新条目；文章默认排除已在专栏 JSON 里的 URL")
         print("      --min-voteup N  --days N  --since ISO  列表过滤")
         sys.exit(1)
@@ -191,14 +235,16 @@ def main():
             kind = "answers"
         elif target.kind == "posts":
             kind = "articles"
+        elif target.kind == "pins":
+            kind = "pins"
         else:
             kind = "both"
-    if kind not in {"articles", "answers", "both"}:
-        print("--kind 只能是 articles / answers / both")
+    if kind not in {"articles", "answers", "pins", "both", "all"}:
+        print("--kind 只能是 articles / answers / pins / both / all")
         sys.exit(1)
 
     since_last = "--since-last" in sys.argv
-    overlap = collect_column_urls() if kind in {"articles", "both"} else set()
+    overlap = collect_column_urls() if kind in {"articles", "both", "all"} else set()
     select_kwargs = build_select_kwargs(since_last=since_last, overlap_skip=overlap)
     filt = describe_filters(select_kwargs)
     if filt:
@@ -215,6 +261,10 @@ def main():
         "people.max_answers",
         int(optional_arg("--max-answers")) if (optional_arg("--max-answers") or "").isdigit() else None,
     )
+    max_pins = resolve_limit(
+        "people.max_pins",
+        int(optional_arg("--max-pins")) if (optional_arg("--max-pins") or "").isdigit() else None,
+    )
 
     workspace = get_default_paths()["workspace"]
     os.makedirs(workspace, exist_ok=True)
@@ -222,7 +272,7 @@ def main():
     summary = empty_summary(f"posts:{slug}:{kind}")
 
     all_items = []
-    if kind in {"articles", "both"}:
+    if kind in {"articles", "both", "all"}:
         items, empty_n, seen_n = fetch_member_articles(
             slug, max_articles, cookie_str, select_kwargs=select_kwargs
         )
@@ -239,7 +289,7 @@ def main():
         remember_fetched(select_kwargs, items)
         print(f"文章: {len(items)} 篇（上限 {describe_limit(max_articles)}）")
 
-    if kind in {"answers", "both"}:
+    if kind in {"answers", "both", "all"}:
         items, empty_n, seen_n = fetch_member_answers(
             slug, max_answers, cookie_str, select_kwargs=select_kwargs
         )
@@ -256,6 +306,23 @@ def main():
         remember_fetched(select_kwargs, items)
         print(f"回答: {len(items)} 条（上限 {describe_limit(max_answers)}）")
 
+    if kind in {"pins", "all"}:
+        items, empty_n, seen_n = fetch_member_pins(
+            slug, max_pins, cookie_str, select_kwargs=select_kwargs
+        )
+        bump(summary, "skipped_empty", empty_n)
+        bump(summary, "skipped_seen", seen_n)
+        bump(summary, "success", len(items))
+        for item in items:
+            item["source_feed"] = "pins"
+        all_items.extend(items)
+        out = os.path.join(workspace, f"zhihu_pins_{slug}.json")
+        save_json(out, {"total": len(items), "source": f"https://www.zhihu.com/people/{slug}/pins", "kind": "pins", "items": items})
+        summary["outputs"].append(out)
+        record_urls(items, "pins", workspace, index=select_kwargs.get("index"))
+        remember_fetched(select_kwargs, items)
+        print(f"想法: {len(items)} 条（上限 {describe_limit(max_pins)}）")
+
     if kind == "both":
         out = os.path.join(workspace, f"zhihu_posts_and_answers_{slug}.json")
         save_json(
@@ -264,6 +331,18 @@ def main():
                 "total": len(all_items),
                 "source": f"https://www.zhihu.com/people/{slug}",
                 "kind": "both",
+                "items": all_items,
+            },
+        )
+        summary["outputs"].append(out)
+    elif kind == "all":
+        out = os.path.join(workspace, f"zhihu_posts_answers_pins_{slug}.json")
+        save_json(
+            out,
+            {
+                "total": len(all_items),
+                "source": f"https://www.zhihu.com/people/{slug}",
+                "kind": "all",
                 "items": all_items,
             },
         )

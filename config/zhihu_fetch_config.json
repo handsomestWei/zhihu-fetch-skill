@@ -19,7 +19,8 @@
   },
   "people": {
     "max_articles": 20,
-    "max_answers": 20
+    "max_answers": 20,
+    "max_pins": 20
   },
   "question": {
     "max_answers": 20

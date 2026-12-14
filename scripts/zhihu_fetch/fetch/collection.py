@@ -4,7 +4,7 @@
 
 - 个人主页：列出公开收藏夹，自动跳过空夹
 - 单个收藏夹：优先 API，失败再走浏览器内 fetch（不再只靠过时 DOM）
-- 条目：无 URL / 非回答与文章 → 跳过；回答标题回退到问题标题
+- 条目：无 URL / 非回答、文章、想法 → 跳过；回答标题回退到问题标题
 - 计数：max_items 只统计有效条目
 
 用法:
@@ -140,11 +140,26 @@ def normalize_collection_item(content):
         if qid and aid:
             url = f"https://www.zhihu.com/question/{qid}/answer/{aid}"
         title = (question.get("title") or title or f"answer_{aid}").strip()
+    elif ctype == "pin":
+        from zhihu_fetch.body.api import extract_pin_id, pin_title_from
+
+        pin_id = content.get("id") or extract_pin_id(url)
+        if pin_id:
+            url = f"https://www.zhihu.com/pin/{pin_id}"
+        title = pin_title_from(content)
     elif url:
         if "/p/" in url:
             ctype = "article"
         elif "/answer/" in url:
             ctype = "answer"
+        elif "/pin" in url:
+            from zhihu_fetch.body.api import extract_pin_id, pin_title_from
+
+            ctype = "pin"
+            pid = extract_pin_id(url) or content.get("id")
+            if pid:
+                url = f"https://www.zhihu.com/pin/{pid}"
+            title = title or pin_title_from(content)
         else:
             return None
     else:
@@ -157,7 +172,10 @@ def normalize_collection_item(content):
             "url": url,
             "title": title,
             "author": author,
-            "voteup": content.get("voteup_count", 0),
+            "voteup": content.get("voteup_count")
+            or content.get("like_count")
+            or content.get("reaction_count")
+            or 0,
             "type": ctype,
         },
         content,

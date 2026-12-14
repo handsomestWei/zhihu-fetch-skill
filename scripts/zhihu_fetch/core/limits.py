@@ -3,8 +3,8 @@
 
 Read order (later wins):
 1. Built-in DEFAULTS below
-2. Skill-root ``zhihu_fetch_config.json`` (对话里改上限并固化到技能，写这里)
-3. Workspace ``zhihu_fetch_config.json`` (本机覆盖，不进 git)
+2. ``config/zhihu_fetch_config.json`` (出厂上限，随技能分发)
+3. Workspace ``zhihu_fetch_config.json`` (本机覆盖；对话里「以后默认…」写这里)
 4. 当次命令行：``--max-items N`` / ``--all``
 
 ``0`` after resolve means unlimited. ``--all`` or config ``unlimited: true``
@@ -13,7 +13,7 @@ turns every cap into unlimited.
 用法:
   python scripts/zhihu.py limits
   python scripts/zhihu.py limits --set collection.items_per_collection=10
-  python scripts/zhihu.py limits --set batch.max_items=50 --where workspace
+  python scripts/zhihu.py limits --set batch.max_items=50 --where skill
 """
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ import sys
 
 from zhihu_fetch.core.paths import SKILL_ROOT, get_workspace_dir
 
+CONFIG_DIRNAME = "config"
 CONFIG_NAME = "zhihu_fetch_config.json"
 
 DEFAULTS = {
@@ -49,6 +50,7 @@ DEFAULTS = {
     "people": {
         "max_articles": 20,
         "max_answers": 20,
+        "max_pins": 20,
     },
     "question": {
         "max_answers": 20,
@@ -61,7 +63,7 @@ DEFAULTS = {
 
 
 def skill_config_path():
-    return os.path.join(SKILL_ROOT, CONFIG_NAME)
+    return os.path.join(SKILL_ROOT, CONFIG_DIRNAME, CONFIG_NAME)
 
 
 def workspace_config_path():
@@ -218,8 +220,8 @@ def main():
     parser.add_argument(
         "--where",
         choices=("skill", "workspace"),
-        default="skill",
-        help="固化位置：skill=技能根配置（默认，对话固化）；workspace=本机覆盖",
+        default="workspace",
+        help="固化位置：workspace=本机覆盖（默认）；skill=出厂配置 config/",
     )
     args = parser.parse_args()
     if args.set:

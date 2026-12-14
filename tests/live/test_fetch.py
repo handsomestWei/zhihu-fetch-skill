@@ -22,7 +22,15 @@ from zoneinfo import ZoneInfo
 import pytest
 import requests
 
-from zhihu_fetch.body.api import extract_article_id, fetch_answer_via_api, fetch_via_api, fetch_via_page
+from zhihu_fetch.body.api import (
+    extract_article_id,
+    fetch_answer_via_api,
+    fetch_pin_via_api,
+    fetch_via_api,
+    fetch_via_page,
+    pin_content_to_html,
+    pin_title_from,
+)
 from zhihu_fetch.fetch.batch import extra_frontmatter, html_to_markdown
 from zhihu_fetch.fetch.collection import (
     collection_is_empty,
@@ -88,6 +96,15 @@ def _fetch_answer(url: str) -> tuple[str, str, str]:
     return title, author, html
 
 
+def _fetch_pin(url: str) -> tuple[str, str, str]:
+    pin_id = url.rstrip("/").split("/")[-1]
+    payload = fetch_pin_via_api(pin_id, referer=url, timeout=15)
+    title = pin_title_from(payload)
+    author = ((payload.get("author") or {}).get("name")) or ""
+    html = pin_content_to_html(payload.get("content"))
+    return title, author, html
+
+
 def _fetch_article(url: str) -> tuple[str, str, str]:
     article_id = extract_article_id(url)
     data = {}
@@ -122,9 +139,16 @@ def _write_markdown(item: dict, index: int, output_dir: Path, images_dir: Path) 
         return None
     if "/p/" in url:
         title, author, html = _fetch_article(url)
+    elif "/pin" in url:
+        title, author, html = _fetch_pin(url)
+        title = item.get("title") or title
     else:
         title, author, html = _fetch_answer(url)
-    if not html or len(html) < 20:
+    if "/pin" in url:
+        if not (html or "").strip():
+            print(f"skip empty body: {url}")
+            return None
+    elif not html or len(html) < 20:
         print(f"skip empty body: {url}")
         return None
 

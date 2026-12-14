@@ -1,8 +1,8 @@
 """Tests for zhihu-fetch-skill.
 
-``pytest.ini`` puts ``scripts/`` and ``tests/`` on sys.path so tests import
-``zhihu_fetch.*`` the same way the CLI does. Stub Playwright when it is not
-installed so import-time sys.exit is skipped.
+Puts ``scripts/`` and ``tests/`` on sys.path so tests import ``zhihu_fetch.*``
+the same way the CLI does, and ``live_profile`` from ``tests/``. Stub Playwright
+when it is not installed so import-time sys.exit is skipped.
 Live tests use the default workspace under the skill root: ``zhihu-fetch-workspace/``.
 """
 
@@ -12,8 +12,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / "scripts"
-if str(SCRIPTS) not in sys.path:
-    sys.path.insert(0, str(SCRIPTS))
+TESTS = ROOT / "tests"
+for path in (SCRIPTS, TESTS):
+    text = str(path)
+    if text not in sys.path:
+        sys.path.insert(0, text)
 
 try:
     import playwright
